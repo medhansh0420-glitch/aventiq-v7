@@ -16,54 +16,105 @@ export async function POST(req: NextRequest) {
 
   if (response || !user) return response!;
 
-  const parsed = applicationSchema.safeParse(
-    await req.json().catch(() => null)
-  );
+  const body = await req.json().catch(() => null);
+  const parsed = applicationSchema.safeParse(body);
 
   if (!parsed.success) {
     return NextResponse.json(
-      { error: 'Invalid mentor application', details: parsed.error.flatten() },
+      {
+        error: 'Invalid mentor application',
+        details: parsed.error.flatten()
+      },
       { status: 400 }
     );
   }
 
   const p = parsed.data;
 
+  // Only accounts approved for adult eligibility may apply.
   const { data: profile, error: profileError } = await db
     .from('profiles')
-    .select('id, role')
+    .select('id, role, adult_verified')
     .eq('id', user.id)
     .maybeSingle();
 
   if (profileError) {
-    return NextResponse.json({ error: 'Profile lookup failed' }, { status: 500 });
+    console.error('Mentor profile lookup:', profileError);
+    return NextResponse.json(
+      { error: 'Profile lookup failed' },
+      { status: 500 }
+    );
   }
 
   if (!profile || profile.role !== 'student') {
     return NextResponse.json(
-      { error: 'Only eligible student accounts can apply' },
+      { error: 'Only eligible student accounts can apply.' },
       { status: 403 }
+    );
+  }
+
+  if (profile.adult_verified !== true) {
+    return NextResponse.json(
+      {
+        error: 'Adult eligibility verification is required before applying.'
+      },
+      { status: 403 }
+    );
+  }
+
+  // Prevent approved or suspended applications from being overwritten.
+  const { data: existing, error: existingError } = await db
+    .from('mentor_profiles')
+    .select('id, status')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (existingError) {
+    console.error('Existing mentor application lookup:', existingError);
+    return NextResponse.json(
+      { error: 'Could not check existing application.' },
+      { status: 500 }
+    );
+  }
+
+  if (existing?.status === 'approved' || existing?.status === 'suspended') {
+    return NextResponse.json(
+      { error: 'This mentor account cannot submit another application.' },
+      { status: 409 }
+    );
+  }
+
+  if (existing?.status === 'pending_review') {
+    return NextResponse.json(
+      { error: 'Your application is already awaiting review.' },
+      { status: 409 }
     );
   }
 
   const { error } = await db
     .from('mentor_profiles')
-    .upsert({
-      user_id: user.id,
-      display_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Applicant',
-      headline: p.headline,
-      bio: p.bio,
-      expertise: p.skills,
-      languages: [],
-      status: 'pending_review',
-      identity_verified: false,
-      safeguarding_verified: false
-    }, { onConflict: 'user_id' });
+    .upsert(
+      {
+        user_id: user.id,
+        display_name:
+          user.user_metadata?.full_name ||
+          user.email?.split('@')[0] ||
+          'Applicant',
+        headline: p.headline,
+        bio: p.bio,
+        expertise: p.skills,
+        languages: [],
+        status: 'pending_review',
+        identity_verified: false,
+        safeguarding_verified: false
+      },
+      { onConflict: 'user_id' }
+    );
 
   if (error) {
-    console.error('Mentor application:', error);
+    console.error('Mentor application submission:', error);
     return NextResponse.json(
-      { error: 'Could not submit application' },
+      { error: 'Could not submit application.' },
       { status: 500 }
     );
   }
@@ -73,3 +124,4 @@ export async function POST(req: NextRequest) {
     message: 'Application submitted for review.'
   });
 }
+
