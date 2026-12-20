@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
 
   const p = parsed.data;
 
-  // Only accounts approved for adult eligibility may apply.
+  // Only verified adult user accounts may apply.
   const { data: profile, error: profileError } = await db
     .from('profiles')
     .select('id, role, adult_verified')
@@ -46,9 +46,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!profile || profile.role !== 'student') {
+  if (!profile || profile.role !== 'user') {
     return NextResponse.json(
-      { error: 'Only eligible student accounts can apply.' },
+      { error: 'Only eligible user accounts can apply.' },
       { status: 403 }
     );
   }
@@ -62,7 +62,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Prevent approved or suspended applications from being overwritten.
   const { data: existing, error: existingError } = await db
     .from('mentor_profiles')
     .select('id, status')
@@ -124,4 +123,5 @@ export async function POST(req: NextRequest) {
     message: 'Application submitted for review.'
   });
 }
+
 
