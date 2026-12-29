@@ -1,4 +1,4 @@
-
+import HomeAuth from './HomeAuth';
 import DiscoverSection from '../DiscoverSection';
 import ConsultationHub from '../ConsultationHub';
 import MentorMarketplace from '../MentorMarketplace';
@@ -29,23 +29,7 @@ export default function Home() {
           <a href="#consultations">Consultations</a>
         </nav>
 
-        <div
-          className="nav-auth"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
-          <a href="/login" className="secondary">
-            Log in
-          </a>
-
-          <a href="/signup" className="nav-cta">
-            Sign up <span aria-hidden="true">↗</span>
-          </a>
-        </div>
+        <HomeAuth />
       </header>
 
       {/* HERO */}
@@ -411,8 +395,7 @@ export default function Home() {
             <a href="#discover">Opportunities</a>
             <a href="#mentors">Mentors</a>
             <a href="#public-world">Community</a>
-            <a href="/login">Log in</a>
-            <a href="/signup">Sign up</a>
+            <HomeAuth footer />
           </div>
 
           <small>
