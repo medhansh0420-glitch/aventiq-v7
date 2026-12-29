@@ -1,15 +1,451 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {Search,CalendarClock,Star,UserRound,ShieldCheck} from 'lucide-react';
-type Mentor={id:string;display_name:string;headline:string|null;bio:string|null;country:string|null;avatar_url:string|null;portfolio_url:string|null;skills:string[];guidance_topics:string[];role:string};
-type Review={id:string;rating:number;body:string;created_at:string;profiles:{id:string;display_name:string;avatar_url:string|null;country:string|null}|null};
-export default function MentorMarketplace(){const [mentors,setMentors]=useState<Mentor[]>([]),[hasMore,setHasMore]=useState(false),[page,setPage]=useState(1),[query,setQuery]=useState(''),[selected,setSelected]=useState<Mentor|null>(null),[topic,setTopic]=useState('Mentorship and opportunity guidance'),[date,setDate]=useState(''),[duration,setDuration]=useState(30),[reviews,setReviews]=useState<Review[]>([]),[rating,setRating]=useState<number|null>(null),[count,setCount]=useState(0),[message,setMessage]=useState('');
- async function load(q='',pageNum=1,append=false){const r=await fetch(`/api/profiles?q=${encodeURIComponent(q)}&page=${pageNum}&limit=40`);const j=await r.json();if(r.ok){const found=(j.data||[]).filter((p:Mentor)=>p.role==='mentor');setMentors(v=>append?[...v,...found]:found);setPage(pageNum);setHasMore(Boolean(j.pagination?.has_more));}}
- useEffect(()=>{load();},[]);
- useEffect(()=>{if(!selected)return;fetch(`/api/reviews?mentor_id=${selected.id}`).then(r=>r.json()).then(j=>{setReviews(j.data||[]);setRating(j.average_rating);setCount(j.review_count||0)}).catch(()=>{});},[selected]);
- async function reportReview(id:string){const reason=window.prompt('Why are you reporting this review?');if(!reason)return;const r=await fetch('/api/reports',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target_type:'review',target_id:id,reason})});const j=await r.json();setMessage(r.ok?'Review reported for moderation.':j.error||'Sign in to report this review.');}
- async function book(e:React.FormEvent){e.preventDefault();if(!selected||!date)return;const r=await fetch('/api/consultations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mentor_id:selected.id,topic,starts_at:new Date(date).toISOString(),duration_minutes:duration})});const j=await r.json();setMessage(r.ok?'Consultation request sent. Sign in is required and the mentor must accept the request.':(j.error||'Could not request consultation.'));}
- return <section className="section container" id="mentors"><div className="section-head"><div><div className="section-kicker">People to learn from</div><h2>Find your mentor</h2></div><p>Explore real public mentor profiles from the worldwide AventIQ network. Profiles appear only after their owners opt in.</p></div>
- <div className="mentor-layout"><div className="mentor-discover"><div className="mentor-search"><Search size={17}/><input value={query} onChange={e=>{setQuery(e.target.value);load(e.target.value,1,false)}} placeholder="Search public mentors, skills or countries"/></div><div className="mentor-cards">{mentors.map(m=><article className="mentor-card" key={m.id}><div className="mentor-card-top"><div className="mentor-avatar">{m.avatar_url?<img src={m.avatar_url} alt=""/>:<UserRound/>}</div><div className="mentor-price"><strong>{m.country||'Worldwide'}</strong><small>Public profile</small></div></div><h3>{m.display_name}</h3><p className="mentor-headline">{m.headline||'Mentor'}</p><p className="mentor-bio">{m.bio||'This mentor has not added a portfolio summary yet.'}</p><div className="tags">{(m.skills||[]).slice(0,5).map(s=><span className="tag" key={s}>{s}</span>)}</div><div className="mentor-guidance"><Star size={14}/> Verified public reviews are shown on profile</div><button className="primary mentor-book" type="button" onClick={()=>{setSelected(m);setMessage('')}}>View profile & request guidance</button></article>)}{mentors.length===0&&<div className="empty">No public mentor profiles yet. Create an account and publish a mentor profile to appear here.</div>}{hasMore&&<button className="secondary" onClick={()=>load(query,page+1,true)}>Load more mentors</button>}</div></div>
- <aside className="profile-panel"><div className="profile-panel-title"><ShieldCheck size={19}/><div><h3>Public mentor network</h3><p>Only real opted-in profiles appear here. Sign in to create your own profile.</p></div></div>{selected?<><h3>{selected.display_name}</h3><p>{selected.headline}</p><p>{selected.bio}</p>{selected.portfolio_url&&<a className="apply" href={selected.portfolio_url} target="_blank" rel="noreferrer">View professional portfolio ↗</a>}<div className="review-average">{rating===null?'No ratings yet':`${rating.toFixed(1)} / 5`} · {count} approved reviews</div>{reviews.map(r=><article className="review" key={r.id}><div className="review-head"><strong>{r.profiles?<a href={`/members/${r.profiles.id}`}>{r.profiles.display_name}</a>:'AventIQ member'}</strong><span>{'★'.repeat(r.rating)} · {new Date(r.created_at).toLocaleDateString()}</span></div><p>{r.body}</p><button className="report-link" onClick={()=>reportReview(r.id)}>Report review</button></article>)}<form className="profile-form" onSubmit={book}><label>Consultation topic<input value={topic} onChange={e=>setTopic(e.target.value)} maxLength={160}/></label><label>Requested date & time<input type="datetime-local" value={date} onChange={e=>setDate(e.target.value)} required/></label><label>Duration<select value={duration} onChange={e=>setDuration(Number(e.target.value))}><option value={15}>15 minutes</option><option value={30}>30 minutes</option><option value={45}>45 minutes</option><option value={60}>60 minutes</option></select></label><button className="primary">Request consultation</button>{message&&<small role="status">{message}</small>}</form><button className="secondary" onClick={()=>setSelected(null)}>Back to mentors</button></>:<a className="primary" href="/profile">Edit / publish your profile</a>}</aside></div>
- </section>}
+
+import { useEffect, useState } from 'react';
+import {
+  Search,
+  Star,
+  UserRound,
+  ShieldCheck
+} from 'lucide-react';
+
+type Mentor = {
+  id: string;
+  display_name: string;
+  headline: string | null;
+  bio: string | null;
+  expertise: string[] | null;
+  languages: string[] | null;
+  status: string;
+  identity_verified: boolean;
+  safeguarding_verified: boolean;
+};
+
+type Review = {
+  id: string;
+  rating: number;
+  body: string;
+  created_at: string;
+  profiles: {
+    id: string;
+    display_name: string;
+    avatar_url: string | null;
+    country: string | null;
+  } | null;
+};
+
+export default function MentorMarketplace() {
+  const [mentors, setMentors] = useState<Mentor[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<Mentor | null>(null);
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [rating, setRating] = useState<number | null>(null);
+  const [count, setCount] = useState(0);
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function load(
+    pageNum = 1,
+    append = false
+  ) {
+    setLoading(true);
+    setError('');
+
+    try {
+      const response = await fetch(
+        `/api/mentor?page=${pageNum}&limit=20`,
+        { cache: 'no-store' }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        setError(
+          result.error || 'Could not load mentors.'
+        );
+        return;
+      }
+
+      const found: Mentor[] = result.data || [];
+
+      setMentors(previous =>
+        append
+          ? [...previous, ...found]
+          : found
+      );
+
+      setPage(pageNum);
+      setHasMore(
+        Boolean(result.pagination?.has_more)
+      );
+    } catch {
+      setError('Could not connect to the mentor network.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+
+    setReviews([]);
+    setRating(null);
+    setCount(0);
+    setMessage('');
+
+    let active = true;
+
+    async function loadReviews() {
+      try {
+        const response = await fetch(
+          `/api/reviews?mentor_id=${selected?.id}`
+        );
+
+        const result = await response.json();
+
+        if (active && response.ok) {
+          setReviews(result.data || []);
+          setRating(result.average_rating ?? null);
+          setCount(result.review_count || 0);
+        }
+      } catch {
+        // Keep the mentor profile available.
+      }
+    }
+
+    void loadReviews();
+
+    return () => {
+      active = false;
+    };
+  }, [selected]);
+
+  async function reportReview(id: string) {
+    const reason = window.prompt(
+      'Why are you reporting this review?'
+    );
+
+    if (!reason) return;
+
+    try {
+      const response = await fetch('/api/reports', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          target_type: 'review',
+          target_id: id,
+          reason
+        })
+      });
+
+      const result = await response.json();
+
+      setMessage(
+        response.ok
+          ? 'Review reported for moderation.'
+          : result.error || 'Could not report review.'
+      );
+    } catch {
+      setMessage('Could not connect to the report service.');
+    }
+  }
+
+  const normalizedQuery = query.trim().toLowerCase();
+
+  const filteredMentors = mentors.filter(mentor => {
+    const searchable = [
+      mentor.display_name,
+      mentor.headline,
+      mentor.bio,
+      ...(mentor.expertise || []),
+      ...(mentor.languages || [])
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+
+    return searchable.includes(normalizedQuery);
+  });
+
+  return (
+    <section
+      className="section container"
+      id="mentors"
+    >
+      <div className="section-head">
+        <div>
+          <div className="section-kicker">
+            People to learn from
+          </div>
+
+          <h2>Find your mentor</h2>
+        </div>
+
+        <p>
+          Explore verified public mentor profiles
+          from the worldwide AventIQ network.
+          Profiles appear only after approval
+          and safeguarding checks.
+        </p>
+      </div>
+
+      <div className="mentor-layout">
+        <div className="mentor-discover">
+          <div className="mentor-search">
+            <Search size={17} />
+
+            <input
+              value={query}
+              onChange={event =>
+                setQuery(event.target.value)
+              }
+              placeholder="Search mentors, skills or languages"
+            />
+          </div>
+
+          {error && (
+            <div className="empty" role="alert">
+              {error}
+
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void load()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          <div className="mentor-cards">
+            {filteredMentors.map(mentor => (
+              <article
+                className="mentor-card"
+                key={mentor.id}
+              >
+                <div className="mentor-card-top">
+                  <div className="mentor-avatar">
+                    <UserRound />
+                  </div>
+
+                  <div className="mentor-price">
+                    <strong>Verified mentor</strong>
+                    <small>Public profile</small>
+                  </div>
+                </div>
+
+                <h3>{mentor.display_name}</h3>
+
+                <p className="mentor-headline">
+                  {mentor.headline || 'Mentor'}
+                </p>
+
+                <p className="mentor-bio">
+                  {mentor.bio ||
+                    'No introduction available yet.'}
+                </p>
+
+                <div className="tags">
+                  {(mentor.expertise || [])
+                    .slice(0, 5)
+                    .map(skill => (
+                      <span
+                        className="tag"
+                        key={skill}
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                </div>
+
+                <div className="mentor-guidance">
+                  <ShieldCheck size={14} />
+                  Identity and safeguarding verified
+                </div>
+
+                <button
+                  className="primary mentor-book"
+                  type="button"
+                  onClick={() =>
+                    setSelected(mentor)
+                  }
+                >
+                  View mentor profile
+                </button>
+              </article>
+            ))}
+
+            {loading && (
+              <div className="empty">
+                Loading mentors...
+              </div>
+            )}
+
+            {!loading &&
+              !error &&
+              filteredMentors.length === 0 && (
+                <div className="empty">
+                  {query
+                    ? 'No matching mentors on this page.'
+                    : 'No approved and verified mentors are available yet.'}
+                </div>
+              )}
+
+            {hasMore && !loading && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() =>
+                  void load(page + 1, true)
+                }
+              >
+                Load more mentors
+              </button>
+            )}
+          </div>
+        </div>
+
+        <aside className="profile-panel">
+          <div className="profile-panel-title">
+            <ShieldCheck size={19} />
+
+            <div>
+              <h3>Public mentor network</h3>
+
+              <p>
+                Only approved, verified profiles
+                appear here.
+              </p>
+            </div>
+          </div>
+
+          {selected ? (
+            <>
+              <div className="mentor-avatar">
+                <UserRound size={32} />
+              </div>
+
+              <h3>{selected.display_name}</h3>
+
+              <p>{selected.headline}</p>
+              <p>{selected.bio}</p>
+
+              <h4>Expertise</h4>
+
+              <div className="tags">
+                {(selected.expertise || []).map(
+                  skill => (
+                    <span
+                      className="tag"
+                      key={skill}
+                    >
+                      {skill}
+                    </span>
+                  )
+                )}
+              </div>
+
+              <h4>Languages</h4>
+
+              <p>
+                {selected.languages?.length
+                  ? selected.languages.join(', ')
+                  : 'Not specified'}
+              </p>
+
+              <div className="mentor-guidance">
+                <ShieldCheck size={16} />
+                Identity verified · Safeguarding verified
+              </div>
+
+              <div className="review-average">
+                <Star size={15} />
+
+                {rating === null
+                  ? 'No ratings yet'
+                  : `${rating.toFixed(1)} / 5`}
+
+                {' · '}
+                {count} approved reviews
+              </div>
+
+              {reviews.map(review => (
+                <article
+                  className="review"
+                  key={review.id}
+                >
+                  <div className="review-head">
+                    <strong>
+                      {review.profiles ? (
+                        <a
+                          href={`/members/${review.profiles.id}`}
+                        >
+                          {review.profiles.display_name}
+                        </a>
+                      ) : (
+                        'AventIQ member'
+                      )}
+                    </strong>
+
+                    <span>
+                      {'★'.repeat(review.rating)}
+                      {' · '}
+                      {new Date(
+                        review.created_at
+                      ).toLocaleDateString()}
+                    </span>
+                  </div>
+
+                  <p>{review.body}</p>
+
+                  <button
+                    type="button"
+                    className="report-link"
+                    onClick={() =>
+                      void reportReview(review.id)
+                    }
+                  >
+                    Report review
+                  </button>
+                </article>
+              ))}
+
+              <p>
+                Guidance should take place through
+                approved, supervised programs.
+                Private individual sessions are
+                not available here.
+              </p>
+
+              {message && (
+                <small role="status">
+                  {message}
+                </small>
+              )}
+
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setSelected(null)}
+              >
+                Back to mentors
+              </button>
+            </>
+          ) : (
+            <a className="primary" href="/profile">
+              Edit your profile
+            </a>
+          )}
+        </aside>
+      </div>
+    </section>
+  );
+}
